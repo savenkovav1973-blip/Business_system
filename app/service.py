@@ -44,7 +44,11 @@ def _contacts(raw: dict[str, Any], keys: tuple[str, ...], normalizer) -> set[str
     for key in keys:
         values.extend(_values(raw.get(key)))
     contacts = raw.get("contacts")
-    if isinstance(contacts, list):
+    if isinstance(contacts, dict):
+        nested_keys = ("phones", "phone") if normalizer is normalize_phone else ("emails", "email")
+        for key in nested_keys:
+            values.extend(_values(contacts.get(key)))
+    elif isinstance(contacts, list):
         for contact in contacts:
             if not isinstance(contact, dict):
                 continue
@@ -93,7 +97,7 @@ def _make_record(raw: dict[str, Any], source: str) -> ClientRecord | None:
     if not phones and not emails:
         return None
     amount_key = "amount" if source == "crm" else "balance"
-    name = raw.get("name", "")
+    name = raw.get("name") if source == "crm" else raw.get("full_name")
     if name is None:
         name = ""
     return ClientRecord(

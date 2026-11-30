@@ -70,7 +70,12 @@ def test_build_result_counts_dropped_and_source_statistics(monkeypatch):
                 {"status": "spam", "phone": "89123456780", "amount": 2},
                 {"name": "Empty", "phone": "bad"},
             ]
-        return [{"name": "ERP", "email": " X@Example.com ", "balance": 6}]
+        return [{
+            "full_name": "ERP",
+            "contacts": {"phones": ["+7 912 345-67-89"], "emails": [" X@Example.com "]},
+            "balance": 6,
+            "changed": "2025-01-01T00:00:00Z",
+        }]
 
     monkeypatch.setattr(service, "fetch_all", fake_fetch)
     result = build_result(Settings(api_token="token"))
@@ -78,9 +83,16 @@ def test_build_result_counts_dropped_and_source_statistics(monkeypatch):
         "crm_fetched": 3,
         "erp_fetched": 1,
         "records_dropped": 2,
-        "duplicates_merged": 0,
-        "unique_clients": 2,
+        "duplicates_merged": 1,
+        "unique_clients": 1,
     }
+    assert result["clients"] == [{
+        "name": "ERP",
+        "phones": ["+79123456789"],
+        "emails": ["x@example.com"],
+        "amount": 10,
+        "sources": ["crm", "erp"],
+    }]
     assert set(result) == {"clients", "stats"}
 
 
