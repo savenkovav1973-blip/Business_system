@@ -110,7 +110,7 @@ def _make_record(raw: dict[str, Any], source: str) -> ClientRecord | None:
     )
 
 
-def merge_records(records: list[ClientRecord]) -> tuple[list[dict[str, Any]], int]:
+def merge_records(records: list[ClientRecord]) -> tuple[list[dict[str, Any]], int, int]:
     phone_frequency: Counter[str] = Counter()
     email_frequency: Counter[str] = Counter()
     for record in records:
@@ -118,17 +118,23 @@ def merge_records(records: list[ClientRecord]) -> tuple[list[dict[str, Any]], in
         email_frequency.update(record.emails)
     service_phones = {phone for phone, count in phone_frequency.items() if count >= 3}
     service_emails = {email for email, count in email_frequency.items() if count >= 3}
+    mergeable_records = [
+        record
+        for record in records
+        if record.phones - service_phones or record.emails - service_emails
+    ]
+    service_only_dropped = len(records) - len(mergeable_records)
 
-    union_find = UnionFind(len(records))
+    union_find = UnionFind(len(mergeable_records))
     contact_owner: dict[str, int] = {}
-    for index, record in enumerate(records):
+    for index, record in enumerate(mergeable_records):
         contacts = (record.phones - service_phones) | (record.emails - service_emails)
         for contact in contacts:
             previous = contact_owner.setdefault(contact, index)
             union_find.union(index, previous)
 
     groups: dict[int, list[ClientRecord]] = defaultdict(list)
-    for index, record in enumerate(records):
+    for index, record in enumerate(mergeable_records):
         groups[union_find.find(index)].append(record)
 
     clients: list[dict[str, Any]] = []
@@ -153,7 +159,7 @@ def merge_records(records: list[ClientRecord]) -> tuple[list[dict[str, Any]], in
             "sources": sorted({record.source for record in group}),
         })
     clients.sort(key=lambda client: (client["name"].casefold(), client["phones"], client["emails"], client["sources"]))
-    return clients, duplicates_merged
+    return clients, duplicates_merged, service_only_dropped
 
 
 def _json_amount(value: Decimal) -> int | float:
@@ -177,7 +183,8 @@ def build_result(settings: Settings) -> dict[str, Any]:
                 dropped += 1
             else:
                 records.append(record)
-    clients, duplicates_merged = merge_records(records)
+    clients, duplicates_merged, service_only_dropped = merge_records(records)
+    dropped += service_only_dropped
     return {
         "clients": clients,
         "stats": {

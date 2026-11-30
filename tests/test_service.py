@@ -37,11 +37,43 @@ def test_service_contacts_excluded_and_do_not_join_clients():
         record("crm", "Two", 2, ["+79110000002", "+79110000003"], ["shared@example.com"]),
         record("erp", "Three", 3, ["+79110000003"], ["shared@example.com"]),
     ]
-    clients, merged = merge_records(records)
-    assert len(clients) == 3
+    clients, merged, service_only_dropped = merge_records(records)
+    assert len(clients) == 2
+    assert service_only_dropped == 1
     assert merged == 0
     assert all("+79110000003" not in client["phones"] for client in clients)
     assert all("shared@example.com" not in client["emails"] for client in clients)
+
+
+def test_records_with_only_service_contacts_are_dropped_and_counted(monkeypatch):
+    import app.service as service
+
+    def fake_fetch(source, _settings):
+        rows = [
+            {"name": "A", "phone": "+79990000000", "email": "shared@example.com", "amount": 10},
+            {"name": "B", "phone": "+79990000000", "email": "shared@example.com", "amount": 20},
+        ]
+        if source == "erp":
+            return [{
+                "full_name": "C",
+                "contacts": {"phones": ["+79990000000"], "emails": ["shared@example.com"]},
+                "balance": 30,
+            }]
+        return rows
+
+    monkeypatch.setattr(service, "fetch_all", fake_fetch)
+    result = build_result(Settings(api_token="token"))
+
+    assert result == {
+        "clients": [],
+        "stats": {
+            "crm_fetched": 2,
+            "erp_fetched": 1,
+            "records_dropped": 3,
+            "duplicates_merged": 0,
+            "unique_clients": 0,
+        },
+    }
 
 
 def test_transitive_merge_latest_name_and_summed_amount():
@@ -50,9 +82,10 @@ def test_transitive_merge_latest_name_and_summed_amount():
         record("erp", "Middle", "20", ["+79110000002"], ["a@example.com"], "2024-02-01T00:00:00"),
         record("crm", "Newest", "3.75", ["+79110000002"], ["b@example.com"], "2024-03-01T00:00:00"),
     ]
-    clients, merged = merge_records(records)
+    clients, merged, service_only_dropped = merge_records(records)
     assert len(clients) == 1
     assert merged == 2
+    assert service_only_dropped == 0
     assert clients[0]["name"] == "Newest"
     assert clients[0]["amount"] == 34
     assert clients[0]["phones"] == ["+79110000001", "+79110000002"]
@@ -67,7 +100,7 @@ def test_build_result_counts_dropped_and_source_statistics(monkeypatch):
         if source == "crm":
             return [
                 {"name": "CRM", "phone": "89123456789", "amount": 4},
-                {"status": "spam", "phone": "89123456780", "amount": 2},
+                {"status": "spam", "phone": "89123456789", "amount": 200},
                 {"name": "Empty", "phone": "bad"},
             ]
         return [{
